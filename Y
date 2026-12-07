@@ -1,0 +1,98 @@
+import numpy as np
+import pandas as pd
+from itertools import combinations
+
+SRC, OUT = "samples.xlsx", "Листок8_решение.xlsx"
+try:                                    # Google Colab: выбрать samples.xlsx
+    from google.colab import files
+    SRC = next(iter(files.upload()))
+except ImportError:                     # локально: samples.xlsx рядом со скриптом
+    files = None
+
+df = pd.read_excel(SRC, sheet_name=0).apply(pd.to_numeric, errors="coerce")
+df = df.dropna(axis=1, how="all")
+cols = list(df.columns)
+data = {c: df[c].dropna() for c in cols}
+
+def skew_b(x):                          # m3 / s^3 (смещённая)
+    d = x - x.mean()
+    return (d**3).mean() / (d**2).mean() ** 1.5
+
+def kurt_b(x):                          # m4 / s^4 − 3 (смещённый)
+    d = x - x.mean()
+    return (d**4).mean() / (d**2).mean() ** 2 - 3
+
+def mode(x):
+    vc = x.value_counts()
+    if vc.max() == 1:
+        return "нет (все значения различны)"
+    return "; ".join(f"{v:g}" for v in sorted(vc[vc == vc.max()].index))
+
+ROWS = [
+    ("б) Объём выборки n",                  "СЧЁТ",             lambda x: len(x)),
+    ("в) Наименьшее значение",              "МИН",              lambda x: x.min()),
+    ("в) Наибольшее значение",              "МАКС",             lambda x: x.max()),
+    ("г) Размах",                           "МАКС − МИН",       lambda x: x.max() - x.min()),
+    ("д) Выборочное среднее",               "СРЗНАЧ",           lambda x: x.mean()),
+    ("е) Момент 2-го порядка (1/n)Σx²",     "СУММКВ / СЧЁТ",    lambda x: (x**2).mean()),
+    ("ж) Смещённая дисперсия",              "ДИСП.Г",           lambda x: x.var(ddof=0)),
+    ("з) Несмещённая дисперсия",            "ДИСП.В",           lambda x: x.var(ddof=1)),
+    ("и) Станд. отклонение (исправленное)", "СТАНДОТКЛОН.В",    lambda x: x.std(ddof=1)),
+    ("и) Станд. отклонение (смещённое)",    "СТАНДОТКЛОН.Г",    lambda x: x.std(ddof=0)),
+    ("к) Медиана",                          "МЕДИАНА",          lambda x: x.median()),
+    ("л) Мода",                             "МОДА.НСК",         mode),
+    ("л) Частота моды",                     "СЧЁТЕСЛИ",         lambda x: int(x.value_counts().max())),
+    ("м) Первый квартиль Q1",               "КВАРТИЛЬ.ВКЛ(;1)", lambda x: x.quantile(0.25)),
+    ("м) Третий квартиль Q3",               "КВАРТИЛЬ.ВКЛ(;3)", lambda x: x.quantile(0.75)),
+    ("н) IQR = Q3 − Q1",                    "Q3 − Q1",          lambda x: x.quantile(0.75) - x.quantile(0.25)),
+    ("о) Асимметрия (исправленная)",        "СКОС",             lambda x: x.skew()),
+    ("о) Асимметрия m3/s³ (смещённая)",     "СКОС.Г",           skew_b),
+    ("п) Эксцесс (исправленный)",           "ЭКСЦЕСС",          lambda x: x.kurt()),
+    ("п) Эксцесс m4/s⁴ − 3 (смещённый)",    "—",                kurt_b),
+]
+stats = pd.DataFrame([[fn] + [f(data[c]) for c in cols] for _, fn, f in ROWS],
+                     index=[r[0] for r in ROWS], columns=["Функция Excel"] + cols)
+stats.index.name = "Характеристика"
+
+# а) вариационные ряды
+var_series = pd.DataFrame({c: pd.Series(np.sort(data[c].to_numpy())) for c in cols})
+var_series.index = np.arange(1, len(var_series) + 1)
+
+# р), с) по общим наблюдениям каждой пары
+cov_s = pd.DataFrame(index=cols, columns=cols, dtype=float)
+cov_p, corr = cov_s.copy(), cov_s.copy()
+for a in cols:
+    for b in cols:
+        m = df[a].notna() & df[b].notna()
+        xa = df.loc[m, a] - df.loc[m, a].mean()
+        xb = df.loc[m, b] - df.loc[m, b].mean()
+        k, s = int(m.sum()), (xa * xb).sum()
+        cov_s.loc[a, b], cov_p.loc[a, b] = s / (k - 1), s / k
+        corr.loc[a, b] = s / np.sqrt((xa**2).sum() * (xb**2).sum())
+
+pairs = pd.DataFrame(
+    [[f"{a} — {b}", int((df[a].notna() & df[b].notna()).sum()),
+      cov_s.loc[a, b], cov_p.loc[a, b], corr.loc[a, b]] for a, b in combinations(cols, 2)],
+    columns=["Пара", "Общих наблюдений", "Ковариация (n−1) КОВАРИАЦИЯ.В",
+             "Ковариация (n) КОВАРИАЦИЯ.Г", "Корреляция КОРРЕЛ"])
+
+with pd.ExcelWriter(OUT, engine="openpyxl") as w:
+    var_series.to_excel(w, sheet_name="а) Вариационные ряды", index_label="№")
+    stats.to_excel(w, sheet_name="б-п) Характеристики")
+    pairs.to_excel(w, sheet_name="р-с) Все пары", index=False)
+    cov_s.to_excel(w, sheet_name="р) Ковариация (n-1)")
+    cov_p.to_excel(w, sheet_name="р) Ковариация (n)")
+    corr.to_excel(w, sheet_name="с) Корреляция")
+    for ws in w.book.worksheets:
+        for col in ws.columns:
+            width = max(len(str(c.value)) if c.value is not None else 0 for c in col)
+            ws.column_dimensions[col[0].column_letter].width = min(max(width, 10), 45) + 2
+            if not ws.title.startswith("а)"):
+                for c in col:
+                    if isinstance(c.value, float):
+                        c.number_format = "0.0000"
+
+print(stats.apply(lambda s: s.map(lambda v: f"{v:.4f}" if isinstance(v, float) else v)).to_string())
+print(corr.round(4).to_string())
+if files:
+    files.download(OUT)
