@@ -1,24 +1,13 @@
 import numpy as np
-from scipy.optimize import linprog
 
-A = np.array([[1.50, 4.77], [3.31, -3.30], [-2.40, 4.48]])
+A = np.array([[-3.52,  0.62, -0.41, -3.66],
+              [ 2.55,  2.55, -3.97,  1.67],
+              [-1.26, -0.60, -0.58, -3.09],
+              [ 1.08, -3.55, -1.76,  1.83],
+              [ 2.81, -3.19, -1.44, -4.40]])
 
-# Нижняя и верхняя цена игры
-print(A.min(axis=1).max())   # 1.5
-print(A.max(axis=0).min())   # 3.31 -> не равны, чистого равновесия нет
+# Нижняя цена игры
+print( A.min(axis=1).max() )   # -3.09
 
-# Первый игрок: сдвигаем матрицу, чтобы все элементы были > 0
-shift = 4
-
-c = np.full(A.shape[0], 1.0)
-b = np.full(A.shape[1], -1.0)
-
-res = linprog(c, A_ub=-A.T-shift, b_ub=b)
-
-# равновесная стратегия первого игрока
-P_star = res.x/res.x.sum()
-# цена игры
-value = 1/res.x.sum()-shift
-
-print(np.round(P_star, 2))   # [0.67 0.33 0.  ]
-print(round(value, 2))       # 2.1
+# Верхняя цена игры
+print( A.max(axis=0).min() )   # -0.41
