@@ -1,22 +1,23 @@
 import numpy as np
-from scipy.optimize import linprog
+from itertools import product
 
-A = np.array([[ 2, -2, -1],
-              [-1, -1,  2],
-              [ 3,  1, -2]])
+A = np.array([[ 5,  4,  0,  3],
+              [ 0,  4, -1,  3],
+              [-2, -1, -3, -1],
+              [ 0,  1, -3,  0],
+              [ 2,  7,  2,  7],
+              [ 5, -3, -4,  0]])
 
-# Второй игрок: сдвигаем матрицу, чтобы все элементы были > 0
-shift = 3
+# Строгое доминирование для второго игрока
+n, m = A.shape
 
-c = np.full(A.shape[1], -1.0)
-b = np.full(A.shape[0], 1.0)
+ind2 = []
 
-res = linprog(c, A_ub=A+shift, b_ub=b)
+for i, j in product( iter(range(m)), iter(range(m)) ):
+	if np.array( A[:,i]>A[:,j], dtype=int).sum() == n:
+		if len(ind2)==0 :
+			ind2.append(i)
+		elif ind2[-1]!= i:
+			ind2.append(i)
 
-# равновесная стратегия второго игрока
-Q_star = res.x/res.x.sum()
-# цена игры
-value = 1/res.x.sum()-shift
-
-print(np.round(Q_star, 2))   # [0.   0.67 0.33]
-print(round(value, 2))       # 0.0
+print( ";".join(map(str, ind2)) if ind2 else -1 )   # 1;3
